@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Pressable, StyleSheet, View } from "react-native";
 import type { Card } from "../data/cards";
 
 // What this component needs to be given (its "props")
@@ -8,54 +9,103 @@ type MemoryCardProps = {
   onPress: () => void;
 };
 
-// Draws ONE card. It doesn't know the game rules, it just shows the card and reports taps.
+// Draws ONE card with a flip animation.
+// It doesn't know the game rules, it just shows the card and reports taps.
 export default function MemoryCard({ card, onPress }: MemoryCardProps) {
+  // Which side is drawn right now (changes in the middle of the flip)
+  const [showFront, setShowFront] = useState(card.isFlipped);
+
+  // Card width: 1 = full width, 0 = squeezed to a thin line
+  const scale = useRef(new Animated.Value(1)).current;
+
+  // When the card should flip: squeeze → swap side → stretch back
+  useEffect(() => {
+    // Already showing the right side: just make sure it's full width
+    if (card.isFlipped === showFront) {
+      Animated.timing(scale, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: false,
+      }).start();
+      return;
+    }
+
+    // 1. Squeeze the card to a thin line
+    const squeeze = Animated.timing(scale, {
+      toValue: 0,
+      duration: 150,
+      useNativeDriver: false,
+    });
+
+    squeeze.start(({ finished }) => {
+      if (!finished) {
+        return; // the flip was interrupted, so don't swap
+      }
+      // 2. Swap to the other side while the card is thin
+      setShowFront(card.isFlipped);
+      // 3. The early-return branch above stretches it back to full width
+    });
+
+    // Cleanup: stop the squeeze if the card changes again mid-flip
+    return () => squeeze.stop();
+  }, [card.isFlipped, showFront, scale]);
+
   return (
     <Pressable
-      style={[
-        styles.card,
-        card.isFlipped && {
-          backgroundColor: card.color,
-          borderColor: "#FFFFFF",
-        },
-        card.isMatched && styles.cardMatched,
-      ]}
       onPress={onPress}
+      style={[styles.container, card.isMatched && styles.containerMatched]}
     >
-      {card.isFlipped ? (
-        // Front: a big white icon on the card's own colour
-        <MaterialCommunityIcons name={card.icon} size={52} color="#FFFFFF" />
-      ) : (
-        // Back: a gold star inside an inner border, like a real playing card
-        <View style={styles.cardBackInner}>
-          <MaterialCommunityIcons
-            name="star-four-points"
-            size={34}
-            color="#F5C542"
-          />
-        </View>
-      )}
+      <Animated.View
+        style={[
+          styles.face,
+          showFront
+            ? {
+                backgroundColor: card.color,
+                borderColor: card.isMatched ? "#00E676" : "#FFFFFF",
+              }
+            : styles.back,
+          { transform: [{ scaleX: scale }] },
+        ]}
+      >
+        {showFront ? (
+          // FRONT: big white icon on the card's own colour
+          <MaterialCommunityIcons name={card.icon} size={52} color="#FFFFFF" />
+        ) : (
+          // BACK: navy with a gold star inside an inner border
+          <View style={styles.backInner}>
+            <MaterialCommunityIcons
+              name="star-four-points"
+              size={34}
+              color="#F5C542"
+            />
+          </View>
+        )}
+      </Animated.View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
+  container: {
     width: 90,
     height: 110,
-    backgroundColor: "#1E2A78", // navy back
-    borderRadius: 14,
-    borderWidth: 3,
-    borderColor: "#F5C542", // gold border
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 6,
   },
-  cardMatched: {
-    borderColor: "#00E676", // bright green border
+  containerMatched: {
     opacity: 0.6, // faded, so you can see which pairs are done
   },
-  cardBackInner: {
+  face: {
+    flex: 1, // fill the whole 90 × 110 container
+    borderRadius: 14,
+    borderWidth: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  back: {
+    backgroundColor: "#1E2A78", // navy
+    borderColor: "#F5C542", // gold
+    padding: 6,
+  },
+  backInner: {
     width: "100%",
     height: "100%",
     borderRadius: 9,
