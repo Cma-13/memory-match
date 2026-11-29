@@ -1,65 +1,88 @@
-import { Pressable, StyleSheet, Text } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { colors, fonts } from "../theme";
 
-// What this button needs to be given (its props)
+type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
+
 type GameButtonProps = {
-  label: string; // the text on the button
-  onPress: () => void; // what happens when tapped
-  disabled?: boolean; // optional: true = faded and not tappable
-  variant?: "primary" | "secondary"; // optional: primary = red filled, secondary = outline
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  variant?: "primary" | "secondary" | "lavender";
+  icon?: IconName; // optional icon before the label
+  small?: boolean;
 };
 
-// A reusable button used across the game
+const palette = {
+  primary: { bg: colors.pink, edge: colors.pinkDark, text: colors.white },
+  secondary: { bg: colors.white, edge: "#EBC9D8", text: colors.pinkDark },
+  lavender: { bg: colors.lavender, edge: colors.lavenderDark, text: colors.white },
+};
+
+// A chunky, cute button that sinks down a little when pressed
 export default function GameButton({
   label,
   onPress,
   disabled = false,
   variant = "primary",
+  icon,
+  small = false,
 }: GameButtonProps) {
-  const isSecondary = variant === "secondary";
+  const c = palette[variant];
 
   return (
-    <Pressable
-      style={[
-        styles.button,
-        isSecondary && styles.buttonSecondary,
-        disabled && styles.buttonDisabled,
-      ]}
-      onPress={onPress}
-      disabled={disabled}
-    >
-      <Text
-        style={[styles.buttonText, isSecondary && styles.buttonTextSecondary]}
-      >
-        {label}
-      </Text>
+    <Pressable onPress={onPress} disabled={disabled} style={styles.wrapper}>
+      {({ pressed }) => (
+        <View
+          style={[
+            styles.button,
+            small && styles.small,
+            {
+              backgroundColor: c.bg,
+              borderBottomColor: c.edge,
+              borderBottomWidth: pressed ? 2 : 5,
+              marginTop: pressed ? 3 : 0,
+              opacity: disabled ? 0.5 : 1,
+            },
+          ]}
+        >
+          {icon && (
+            <MaterialCommunityIcons name={icon} size={small ? 18 : 22} color={c.text} />
+          )}
+          <Text style={[styles.label, small && styles.labelSmall, { color: c.text }]}>
+            {label}
+          </Text>
+        </View>
+      )}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    marginTop: 12,
+  },
   button: {
-    marginTop: 16,
-    backgroundColor: "#DC143C",
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 24,
-    minWidth: 200,
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minWidth: 220,
+    paddingVertical: 13,
+    paddingHorizontal: 28,
+    borderRadius: 28,
   },
-  buttonSecondary: {
-    backgroundColor: "transparent",
-    borderWidth: 2,
-    borderColor: "#003893",
+  small: {
+    minWidth: 0,
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+    borderRadius: 22,
   },
-  buttonDisabled: {
-    opacity: 0.5,
+  label: {
+    fontFamily: fonts.bold,
+    fontSize: 20,
   },
-  buttonText: {
-    color: "#FFFFFF",
-    fontSize: 18,
-    fontWeight: "bold",
-  },
-  buttonTextSecondary: {
-    color: "#003893",
+  labelSmall: {
+    fontSize: 16,
   },
 });
