@@ -1,44 +1,30 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-
-// The name of any icon in the MaterialCommunityIcons set
-export type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
+import { animalIds, type AnimalId } from "./animals";
 
 // What one card looks like
 export type Card = {
   id: number;
-  icon: IconName; // which icon is on the front
-  color: string; // background colour of the front
+  animal: AnimalId; // which animal is on the front
   isFlipped: boolean;
   isMatched: boolean;
 };
 
-// The 6 card faces: each one becomes a pair
-export const cardFaces: { icon: IconName; color: string }[] = [
-  { icon: "crown", color: "#F5A623" }, // gold
-  { icon: "diamond-stone", color: "#00BCD4" }, // cyan
-  { icon: "fire", color: "#FF5722" }, // orange
-  { icon: "lightning-bolt", color: "#7C4DFF" }, // purple
-  { icon: "rocket-launch", color: "#2979FF" }, // blue
-  { icon: "heart", color: "#E91E63" }, // pink
-];
-
 // Shuffle a list randomly (Fisher-Yates shuffle)
-export function shuffle<T>(items: T[]): T[] {
+export function shuffle<T>(items: T[], random: () => number = Math.random): T[] {
   const copy = [...items]; // work on a copy, never the original
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1)); // random position from 0 to i
+    const j = Math.floor(random() * (i + 1)); // random position from 0 to i
     [copy[i], copy[j]] = [copy[j], copy[i]]; // swap the two items
   }
   return copy;
 }
 
-// Build a fresh, shuffled deck of 12 cards
-export function createDeck(): Card[] {
-  const pairs = [...cardFaces, ...cardFaces]; // every face twice = 12 cards
-  return shuffle(pairs).map((face, index) => ({
+// Build a fresh, shuffled deck with the given number of pairs
+export function createDeck(pairs: number, random: () => number = Math.random): Card[] {
+  const chosen = shuffle(animalIds, random).slice(0, pairs); // pick random animals
+  const deck = [...chosen, ...chosen]; // every animal twice
+  return shuffle(deck, random).map((animal, index) => ({
     id: index + 1,
-    icon: face.icon,
-    color: face.color,
+    animal,
     isFlipped: false,
     isMatched: false,
   }));
