@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import GameButton from "../components/GameButton";
 import MemoryCard from "../components/MemoryCard";
 import { createDeck, type Card } from "../data/cards";
+import { useGameFeedback } from "../hooks/useGameFeedback";
 import {
   isBetterScore,
   loadBestScore,
@@ -23,6 +24,9 @@ export default function GameScreen() {
   const [hasStarted, setHasStarted] = useState(false); // true after the first card is flipped
   const [bestScore, setBestScore] = useState<Score | null>(null); // saved best score
   const [isNewBest, setIsNewBest] = useState(false); // true if this game beat the best score
+
+  // 🔊 Sounds + vibration for flips, matches, wrong guesses and winning
+  const feedback = useGameFeedback();
 
   // Remembers the "flip wrong cards back" timer, so Restart can cancel it
   const flipBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,6 +103,7 @@ export default function GameScreen() {
       card.id === id ? { ...card, isFlipped: true } : card,
     );
     setCards(newCards);
+    feedback.flip();
 
     // 3. Remember it as one of this turn's cards
     const newSelected = [...selected, id];
@@ -118,17 +123,24 @@ export default function GameScreen() {
 
     if (firstCard?.icon === secondCard?.icon) {
       // ✅ MATCH: mark both as matched, they stay face-up
-      setCards(
-        newCards.map((card) =>
-          card.id === firstId || card.id === secondId
-            ? { ...card, isMatched: true }
-            : card,
-        ),
+      const matchedCards = newCards.map((card) =>
+        card.id === firstId || card.id === secondId
+          ? { ...card, isMatched: true }
+          : card,
       );
+      setCards(matchedCards);
       setSelected([]);
+
+      // Was this the last pair? Then play the win fanfare, otherwise the match chime
+      if (matchedCards.every((card) => card.isMatched)) {
+        feedback.win();
+      } else {
+        feedback.match();
+      }
     } else {
       // ❌ NO MATCH: wait (flip animation + time to look), then flip both back
       setIsChecking(true);
+      feedback.wrong();
       flipBackTimer.current = setTimeout(() => {
         flipBackTimer.current = null; // the timer is done
         setCards((currentCards) =>
