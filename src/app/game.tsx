@@ -1,297 +1,327 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import GameButton from "../components/GameButton";
+import Background from "../components/Background";
+import FloatingText, { type Popup } from "../components/FloatingText";
 import MemoryCard from "../components/MemoryCard";
+import ProgressBar from "../components/ProgressBar";
+import RoundButton from "../components/RoundButton";
+import StarRow from "../components/StarRow";
+import StatPill from "../components/StatPill";
+import VictoryModal, { type VictoryInfo } from "../components/VictoryModal";
+import type { GameResult } from "../data/achievements";
 import { createDeck, type Card } from "../data/cards";
+import { levels, nextLevel, toLevelId, type LevelId } from "../data/levels";
+import { flipCard, hideCards, isComplete, pairsFound } from "../game/engine";
+import { MISMATCH_PENALTY, matchPoints, starsFor, timeBonus } from "../game/scoring";
 import { useGameFeedback } from "../hooks/useGameFeedback";
-import {
-  isBetterScore,
-  loadBestScore,
-  saveBestScore,
-  type Score,
-} from "../utils/bestScore";
+import { colors, fonts } from "../theme";
 import { formatTime } from "../utils/formatTime";
+import { applyWin, emptyProgress, loadProgress, saveProgress, type Progress } from "../utils/progress";
 
+const CARD_RATIO = 1.15; // card height = width × 1.15
+const GAP = 10; // space between cards
+const BOARD_PADDING = 14;
+const BOARD_BORDER = 2; // left/right border of the board
+const WRONG_PAIR_DELAY = 850; // ms the wrong pair stays visible
+
+// The screen reads the level from its address (/game?level=hard).
+// `key={level}` makes a fresh game whenever the level changes.
 export default function GameScreen() {
-  const [cards, setCards] = useState<Card[]>(createDeck);
-  const [selected, setSelected] = useState<number[]>([]); // ids flipped this turn
-  const [isChecking, setIsChecking] = useState(false); // true during the wait
-  const [moves, setMoves] = useState(0); // 1 move = 2 cards flipped
-  const [seconds, setSeconds] = useState(0); // time played
-  const [hasStarted, setHasStarted] = useState(false); // true after the first card is flipped
-  const [bestScore, setBestScore] = useState<Score | null>(null); // saved best score
-  const [isNewBest, setIsNewBest] = useState(false); // true if this game beat the best score
+  const params = useLocalSearchParams<{ level?: string }>();
+  const level = toLevelId(params.level);
+  return <Game key={level} levelId={level} />;
+}
 
-  // 🔊 Sounds + vibration for flips, matches, wrong guesses and winning
+function Game({ levelId }: { levelId: LevelId }) {
+  const level = levels[levelId];
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+
+  const [cards, setCards] = useState<Card[]>(() => createDeck(level.pairs));
+  const [selected, setSelected] = useState<number[]>([]); // open cards this turn
+  const [isLocked, setIsLocked] = useState(false); // true while a wrong pair is showing
+  const [wrongIds, setWrongIds] = useState<number[]>([]);
+  const [moves, setMoves] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const [hasStarted, setHasStarted] = useState(false);
+  const [score, setScore] = useState(0);
+  const [combo, setCombo] = useState(0); // matches in a row right now
+  const [bestCombo, setBestCombo] = useState(0);
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const [victory, setVictory] = useState<VictoryInfo | null>(null);
+  const [progress, setProgress] = useState<Progress>(emptyProgress);
+
   const feedback = useGameFeedback();
-
-  // Remembers the "flip wrong cards back" timer, so Restart can cancel it
   const flipBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const victoryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // True only when every card is matched
-  const hasWon = cards.every((card) => card.isMatched);
-
-  // The timer runs only after the first flip, and stops when you win
+  const hasWon = isComplete(cards);
   const isTimerRunning = hasStarted && !hasWon;
 
-  // 📂 Load the saved best score once, when the screen opens
+  // 📂 Load saved progress (best scores, achievements) once
   useEffect(() => {
-    loadBestScore().then((savedScore) => setBestScore(savedScore));
+    loadProgress().then(setProgress);
   }, []);
 
-  // 🧹 When the screen closes, cancel any waiting flip-back timer
+  // 🧹 Cancel waiting timers when the screen closes
   useEffect(() => {
     return () => {
-      if (flipBackTimer.current) {
-        clearTimeout(flipBackTimer.current);
-      }
+      if (flipBackTimer.current) clearTimeout(flipBackTimer.current);
+      if (victoryTimer.current) clearTimeout(victoryTimer.current);
     };
   }, []);
 
-  // ⏱️ Timer: add 1 second every second while the timer is running
+  // ⏱️ Count seconds while playing
   useEffect(() => {
-    if (!isTimerRunning) {
-      return; // timer not running: do nothing
-    }
-
-    const intervalId = setInterval(() => {
-      setSeconds((currentSeconds) => currentSeconds + 1);
-    }, 1000);
-
-    // Cleanup: stop the ticking when the timer stops or the screen closes
-    return () => clearInterval(intervalId);
+    if (!isTimerRunning) return;
+    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
   }, [isTimerRunning]);
 
-  // 🏆 When you win: check if it's a new best score, and save it if so
-  useEffect(() => {
-    if (!hasWon) {
-      return; // not won yet: nothing to check
-    }
-
-    const newScore: Score = { moves: moves, seconds: seconds };
-
-    if (isBetterScore(newScore, bestScore)) {
-      setBestScore(newScore);
-      setIsNewBest(true);
-      saveBestScore(newScore);
-    }
-  }, [hasWon, moves, seconds, bestScore]);
+  function showPopup(text: string, tone: Popup["tone"]) {
+    setPopup({ text, tone, key: Date.now() });
+  }
 
   function handlePress(id: number) {
-    const tappedCard = cards.find((card) => card.id === id);
+    const result = flipCard(cards, selected, id, isLocked || victory !== null);
+    if (result.outcome === "ignored") return;
 
-    // 1. Ignore the tap if: we're waiting, the card is already face-up, or already matched
-    if (
-      !tappedCard ||
-      isChecking ||
-      tappedCard.isFlipped ||
-      tappedCard.isMatched
-    ) {
-      return;
-    }
-
-    // Start the timer on the very first flip
-    if (!hasStarted) {
-      setHasStarted(true);
-    }
-
-    // 2. Flip the tapped card face-up
-    const newCards = cards.map((card) =>
-      card.id === id ? { ...card, isFlipped: true } : card,
-    );
-    setCards(newCards);
+    if (!hasStarted) setHasStarted(true);
+    setCards(result.cards);
+    setSelected(result.selected);
     feedback.flip();
 
-    // 3. Remember it as one of this turn's cards
-    const newSelected = [...selected, id];
-    setSelected(newSelected);
+    if (result.outcome === "first") return;
 
-    // 4. Only 1 card flipped so far? Wait for the second one.
-    if (newSelected.length < 2) {
-      return;
-    }
+    // Two cards are open: that's one move
+    const newMoves = moves + 1;
+    setMoves(newMoves);
 
-    // 5. Two cards are flipped: that's one move
-    setMoves((currentMoves) => currentMoves + 1);
+    if (result.outcome === "match") {
+      const newCombo = combo + 1;
+      const points = matchPoints(newCombo);
+      const newScore = score + points;
+      const newBestCombo = Math.max(bestCombo, newCombo);
+      setCombo(newCombo);
+      setBestCombo(newBestCombo);
+      setScore(newScore);
+      showPopup(newCombo >= 2 ? `Combo x${newCombo}! +${points}` : `+${points}`, "good");
 
-    const [firstId, secondId] = newSelected;
-    const firstCard = newCards.find((card) => card.id === firstId);
-    const secondCard = newCards.find((card) => card.id === secondId);
-
-    if (firstCard?.icon === secondCard?.icon) {
-      // ✅ MATCH: mark both as matched, they stay face-up
-      const matchedCards = newCards.map((card) =>
-        card.id === firstId || card.id === secondId
-          ? { ...card, isMatched: true }
-          : card,
-      );
-      setCards(matchedCards);
-      setSelected([]);
-
-      // Was this the last pair? Then play the win fanfare, otherwise the match chime
-      if (matchedCards.every((card) => card.isMatched)) {
+      if (isComplete(result.cards)) {
         feedback.win();
+        finishGame(newMoves, newScore, newBestCombo);
       } else {
         feedback.match();
       }
-    } else {
-      // ❌ NO MATCH: wait (flip animation + time to look), then flip both back
-      setIsChecking(true);
-      feedback.wrong();
-      flipBackTimer.current = setTimeout(() => {
-        flipBackTimer.current = null; // the timer is done
-        setCards((currentCards) =>
-          currentCards.map((card) =>
-            card.id === firstId || card.id === secondId
-              ? { ...card, isFlipped: false }
-              : card,
-          ),
-        );
-        setSelected([]);
-        setIsChecking(false);
-      }, 700);
+      return;
     }
+
+    // ❌ Mismatch: shake, lose a few points, flip back after a moment
+    setCombo(0);
+    setScore((s) => Math.max(0, s - MISMATCH_PENALTY));
+    showPopup("Oops!", "bad");
+    feedback.wrong();
+    setIsLocked(true);
+    setWrongIds(result.pairIds);
+    flipBackTimer.current = setTimeout(() => {
+      flipBackTimer.current = null;
+      setCards((current) => hideCards(current, result.pairIds));
+      setSelected([]);
+      setWrongIds([]);
+      setIsLocked(false);
+    }, WRONG_PAIR_DELAY);
   }
 
-  // Start a brand-new game
-  function restartGame() {
-    // Cancel a waiting flip-back timer, so it can't flip cards in the new game
-    if (flipBackTimer.current) {
-      clearTimeout(flipBackTimer.current);
-      flipBackTimer.current = null;
-    }
+  // 🏆 All pairs found: add the time bonus, save progress, show the victory screen
+  function finishGame(finalMoves: number, scoreSoFar: number, finalBestCombo: number) {
+    const bonus = timeBonus(seconds, level.pairs);
+    const finalScore = scoreSoFar + bonus;
+    const result: GameResult = {
+      level: levelId,
+      pairs: level.pairs,
+      moves: finalMoves,
+      seconds,
+      score: finalScore,
+      stars: starsFor(finalMoves, level.pairs),
+      bestCombo: finalBestCombo,
+    };
+    const { progress: next, isNewBest, newlyUnlocked } = applyWin(progress, result);
+    setProgress(next);
+    saveProgress(next);
+    setScore(finalScore);
 
-    setCards(createDeck());
+    // Short pause so the last pair's bounce can be seen first
+    victoryTimer.current = setTimeout(() => {
+      setVictory({ result, timeBonus: bonus, isNewBest, newlyUnlocked });
+    }, 900);
+  }
+
+  // 🔄 Start this level again
+  function restartGame() {
+    if (flipBackTimer.current) clearTimeout(flipBackTimer.current);
+    if (victoryTimer.current) clearTimeout(victoryTimer.current);
+    flipBackTimer.current = null;
+    victoryTimer.current = null;
+    setCards(createDeck(level.pairs));
     setSelected([]);
-    setIsChecking(false);
+    setIsLocked(false);
+    setWrongIds([]);
     setMoves(0);
     setSeconds(0);
     setHasStarted(false);
-    setIsNewBest(false);
+    setScore(0);
+    setCombo(0);
+    setBestCombo(0);
+    setPopup(null);
+    setVictory(null);
   }
 
+  // 📐 Card size that fits this screen (phone, tablet or desktop)
+  const rows = (level.pairs * 2) / level.columns;
+  const maxBoardWidth = Math.min(screenWidth - 24, 760);
+  const widthLimit =
+    (maxBoardWidth - BOARD_PADDING * 2 - BOARD_BORDER * 2 - GAP * (level.columns - 1)) / level.columns;
+  const heightForBoard = screenHeight - 290; // room for header, stats and progress bar
+  const heightLimit = (heightForBoard - BOARD_PADDING * 2 - GAP * (rows - 1)) / rows / CARD_RATIO;
+  const cardWidth = Math.floor(Math.max(58, Math.min(widthLimit, heightLimit, 170)));
+  const cardHeight = Math.floor(cardWidth * CARD_RATIO);
+  const boardWidth =
+    cardWidth * level.columns + GAP * (level.columns - 1) + BOARD_PADDING * 2 + BOARD_BORDER * 2;
+
+  const best = progress.best[levelId];
+  const next = nextLevel(levelId);
+
   return (
-    // SafeAreaView keeps everything away from the status bar and navigation bar
-    <SafeAreaView style={styles.safeArea}>
-      {/* ScrollView lets small phones scroll if the content is too tall */}
-      <ScrollView contentContainerStyle={styles.container}>
-        <Text style={styles.title}>Memory Match</Text>
-        <Text style={styles.subtitle}>Find all the matching pairs!</Text>
+    <View style={styles.root}>
+      <Background />
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+          {/* Header: back, title + level, restart */}
+          <View style={[styles.header, { width: boardWidth }]}>
+            <RoundButton icon="arrow-left" label="Back" onPress={() => router.back()} />
+            <View style={styles.headerCenter}>
+              <Text style={styles.title}>Memory Match</Text>
+              <View style={[styles.levelBadge, { backgroundColor: level.color }]}>
+                <Text style={[styles.levelText, { color: colors.text }]}>{level.label}</Text>
+              </View>
+            </View>
+            <RoundButton icon="refresh" label="Restart" onPress={restartGame} />
+          </View>
 
-        {/* Stats: moves and time side by side */}
-        <View style={styles.statsRow}>
-          <Text style={styles.statText}>Moves: {moves}</Text>
-          <Text style={styles.statText}>⏱️ {formatTime(seconds)}</Text>
-        </View>
+          {/* Stats */}
+          <View style={[styles.stats, { width: boardWidth }]}>
+            <StatPill icon="timer-outline" label="Time" value={formatTime(seconds)} color={colors.lavenderDark} />
+            <StatPill icon="paw" label="Moves" value={String(moves)} color={colors.pink} />
+            <StatPill icon="star-four-points" label="Score" value={score.toLocaleString()} color={colors.goldDark} />
+          </View>
 
-        {/* Best score saved on the phone */}
-        <Text style={styles.bestText}>
-          🏆 Best:{" "}
-          {bestScore
-            ? `${bestScore.moves} moves · ${formatTime(bestScore.seconds)}`
-            : "none yet"}
-        </Text>
+          <ProgressBar found={pairsFound(cards)} total={level.pairs} width={boardWidth} />
 
-        <View style={styles.grid}>
-          {cards.map((card) => (
-            <MemoryCard
-              key={card.id}
-              card={card}
-              onPress={() => handlePress(card.id)}
-            />
-          ))}
-        </View>
+          {/* Board */}
+          <View style={[styles.board, { width: boardWidth, padding: BOARD_PADDING, gap: GAP }]}>
+            {cards.map((card) => (
+              <MemoryCard
+                key={card.id}
+                card={card}
+                width={cardWidth}
+                height={cardHeight}
+                isWrong={wrongIds.includes(card.id)}
+                onPress={() => handlePress(card.id)}
+              />
+            ))}
+            <FloatingText popup={popup} />
+          </View>
 
-        {/* Win message: only shows when all cards are matched */}
-        {hasWon && (
-          <Text style={styles.winText}>
-            🎉 Congratulations! You won in {moves} moves and{" "}
-            {formatTime(seconds)}!
-          </Text>
-        )}
+          {/* Combo + best score under the board */}
+          <View style={[styles.footer, { width: boardWidth }]}>
+            <Text style={styles.footerText}>{combo >= 2 ? `🔥 Combo x${combo}` : " "}</Text>
+            <View style={styles.bestRow}>
+              <Text style={styles.footerText}>
+                {best ? `Best ${best.score.toLocaleString()}` : "No best yet"}
+              </Text>
+              {best && <StarRow stars={best.stars} size={16} />}
+            </View>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
 
-        {/* Extra line when this game beat the best score */}
-        {hasWon && isNewBest && (
-          <Text style={styles.newBestText}>🏆 New best score!</Text>
-        )}
-
-        {/* Restart button: always active (Restart cancels any waiting timer itself) */}
-        <GameButton
-          label={hasWon ? "🔄 Play Again" : "🔄 Restart"}
-          onPress={restartGame}
+      {victory && (
+        <VictoryModal
+          info={victory}
+          onPlayAgain={restartGame}
+          onNextLevel={next ? () => router.setParams({ level: next }) : null}
+          onHome={() => router.back()}
         />
-
-        {/* Home button: goes back to the home screen */}
-        <GameButton
-          label="🏠 Home"
-          onPress={() => router.back()}
-          variant="secondary"
-        />
-      </ScrollView>
-    </SafeAreaView>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#FFF8F0",
-  },
+  root: { flex: 1 },
+  safeArea: { flex: 1 },
   container: {
     flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 20,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+  },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  headerCenter: {
+    alignItems: "center",
   },
   title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    color: "#DC143C",
-    marginBottom: 8,
+    fontFamily: fonts.bold,
+    fontSize: 24,
+    color: colors.pinkDark,
   },
-  subtitle: {
-    fontSize: 16,
-    color: "#555555",
-    marginBottom: 16,
+  levelBadge: {
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 1,
+    marginTop: 2,
   },
-  statsRow: {
+  levelText: {
+    fontFamily: fonts.semiBold,
+    fontSize: 13,
+  },
+  stats: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    width: 294, // same width as the grid, so it lines up
-    marginBottom: 8,
+    gap: 8,
+    marginBottom: 12,
   },
-  statText: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#003893",
-  },
-  bestText: {
-    fontSize: 15,
-    color: "#8A6D00",
-    fontWeight: "600",
-    marginBottom: 16,
-  },
-  grid: {
+  board: {
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "center",
-    gap: 12,
-    width: 294, // 3 cards (90 each) + 2 gaps (12 each)
+    backgroundColor: colors.board,
+    borderRadius: 28,
+    borderWidth: BOARD_BORDER,
+    borderColor: colors.boardBorder,
+    borderBottomWidth: 6,
   },
-  winText: {
-    fontSize: 20,
-    fontWeight: "bold",
-    color: "#2E7D32",
-    marginTop: 24,
-    textAlign: "center",
+  footer: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 10,
+    paddingHorizontal: 6,
   },
-  newBestText: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#8A6D00",
-    marginTop: 8,
+  footerText: {
+    fontFamily: fonts.semiBold,
+    fontSize: 15,
+    color: colors.text,
+  },
+  bestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
 });
