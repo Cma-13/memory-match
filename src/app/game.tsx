@@ -115,7 +115,7 @@ export default function GameScreen() {
       );
       setSelected([]);
     } else {
-      // ❌ NO MATCH: wait, then flip both back
+      // ❌ NO MATCH: wait (flip animation + time to look), then flip both back
       setIsChecking(true);
       setTimeout(() => {
         setCards((currentCards) =>
@@ -127,7 +127,7 @@ export default function GameScreen() {
         );
         setSelected([]);
         setIsChecking(false);
-      }, 400);
+      }, 700);
     }
   }
 
