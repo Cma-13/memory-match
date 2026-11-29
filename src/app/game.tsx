@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -24,6 +24,9 @@ export default function GameScreen() {
   const [bestScore, setBestScore] = useState<Score | null>(null); // saved best score
   const [isNewBest, setIsNewBest] = useState(false); // true if this game beat the best score
 
+  // Remembers the "flip wrong cards back" timer, so Restart can cancel it
+  const flipBackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // True only when every card is matched
   const hasWon = cards.every((card) => card.isMatched);
 
@@ -33,6 +36,15 @@ export default function GameScreen() {
   // 📂 Load the saved best score once, when the screen opens
   useEffect(() => {
     loadBestScore().then((savedScore) => setBestScore(savedScore));
+  }, []);
+
+  // 🧹 When the screen closes, cancel any waiting flip-back timer
+  useEffect(() => {
+    return () => {
+      if (flipBackTimer.current) {
+        clearTimeout(flipBackTimer.current);
+      }
+    };
   }, []);
 
   // ⏱️ Timer: add 1 second every second while the timer is running
@@ -117,7 +129,8 @@ export default function GameScreen() {
     } else {
       // ❌ NO MATCH: wait (flip animation + time to look), then flip both back
       setIsChecking(true);
-      setTimeout(() => {
+      flipBackTimer.current = setTimeout(() => {
+        flipBackTimer.current = null; // the timer is done
         setCards((currentCards) =>
           currentCards.map((card) =>
             card.id === firstId || card.id === secondId
@@ -133,6 +146,12 @@ export default function GameScreen() {
 
   // Start a brand-new game
   function restartGame() {
+    // Cancel a waiting flip-back timer, so it can't flip cards in the new game
+    if (flipBackTimer.current) {
+      clearTimeout(flipBackTimer.current);
+      flipBackTimer.current = null;
+    }
+
     setCards(createDeck());
     setSelected([]);
     setIsChecking(false);
@@ -187,11 +206,10 @@ export default function GameScreen() {
           <Text style={styles.newBestText}>🏆 New best score!</Text>
         )}
 
-        {/* Restart button: disabled during the wait, so the timer can't mess up a new game */}
+        {/* Restart button: always active (Restart cancels any waiting timer itself) */}
         <GameButton
           label={hasWon ? "🔄 Play Again" : "🔄 Restart"}
           onPress={restartGame}
-          disabled={isChecking}
         />
 
         {/* Home button: goes back to the home screen */}
