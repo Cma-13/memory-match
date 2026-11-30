@@ -1,56 +1,91 @@
-# Welcome to your Expo app 👋
+<div align="center">
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+<img src="assets/images/icon.png" width="110" alt="Memory Match icon" />
 
-## Get started
+# Memory Match 🐾
 
-1. Install dependencies
+A small, cute memory card game for Android, built as a **learning project** to learn mobile app development with **React Native** and **Expo**.
 
-   ```bash
-   npm install
-   ```
+[![Download APK](https://img.shields.io/badge/Download-Android%20APK-F48FB1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Cma-13/memory-match/releases/latest)
 
-2. Start the app
+</div>
 
-   ```bash
-   npx expo start
-   ```
+## About
 
-In the output, you'll find options to open the app in a
+I built this game step by step to learn how mobile apps are made, starting from zero mobile experience.
+It started as a single screen with two cards and grew into a small, complete game that can be installed on an Android phone.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+The goal of the project was learning, not building a big game. It covers the core parts of a mobile app: screens and navigation, state, animations, sound, saving data on the phone, app icons and building an installable APK.
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## 📲 Download
 
-## Get a fresh project
+1. Open the **[latest release](https://github.com/Cma-13/memory-match/releases/latest)** on your Android phone.
+2. Download the `.apk` file under **Assets** and open it.
+3. Allow installing apps from your browser when Android asks.
+4. If Google Play Protect shows a warning, tap **More details → Install anyway** (it shows this for any app that isn't from the Play Store).
 
-When you're ready, run:
+## 🎮 How to play
+
+1. Pick a level: **Easy** (8 cards), **Medium** (12 cards) or **Hard** (16 cards).
+2. Tap two cards to flip them.
+3. If the animals match, they stay open. If not, they flip back.
+4. Find all the pairs in as few moves as you can!
+
+**Scoring:** 100 points per pair, +50 for each pair in a row (combo), −10 for a wrong pair, and a time bonus for finishing quickly. You get 1 to 3 stars depending on how many moves you needed.
+
+## ✨ Features
+
+- 3 difficulty levels with random animals each round
+- Flip, match and wrong-pair animations
+- Score, combos, moves, timer and a 1–3 star rating
+- Sound effects and vibration
+- Best score per level and 8 small achievements, saved on the phone
+- Custom app icon and splash screen
+
+## 📚 What I learned
+
+- Building screens with React Native components and Flexbox layouts
+- Managing game state with `useState`, `useEffect` and `useRef`
+- Splitting code into components, data, game logic and helper files
+- Moving between screens with Expo Router
+- Animations with the `Animated` API (and fixing an animation bug that only appeared on Android)
+- Timers, and cancelling them safely so they don't cause bugs
+- Saving data on the phone with AsyncStorage
+- Playing sounds and vibration with expo-audio and expo-haptics
+- Setting up the app name, icon and splash screen
+- Building an installable APK with EAS Build
+- Testing on a real phone and debugging device-specific problems
+
+## 🛠️ Tech stack
+
+React Native · Expo (Expo Router) · TypeScript · AsyncStorage · expo-audio · expo-haptics · EAS Build
+
+## 🚀 Run it locally
 
 ```bash
-npm run reset-project
+git clone https://github.com/Cma-13/memory-match.git
+cd memory-match
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Scan the QR code with the **Expo Go** app on your Android phone.
 
-### Other setup steps
+To build your own APK (needs a free Expo account):
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+npm install -g eas-cli
+eas login
+eas build -p android --profile preview
+```
 
-## Learn more
+## 🎨 Credits
 
-To learn more about developing your project with Expo, look at the following resources:
+- Card art, app icon and sound effects were made for this project.
+- Font: [Fredoka](https://fonts.google.com/specimen/Fredoka) (SIL Open Font License).
+- Icons: [Material Community Icons](https://pictogrammers.com/library/mdi/) via `@expo/vector-icons`.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## 👩‍💻 Author
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+**Seema Singdan**
+[Portfolio](https://seemasingdan.com.np) · [GitHub](https://github.com/Cma-13)
