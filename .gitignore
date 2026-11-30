@@ -41,3 +41,7 @@ example
 # generated native folders
 /ios
 /android
+
+# Built app files (shared through GitHub Releases, not committed)
+*.apk
+*.aab
